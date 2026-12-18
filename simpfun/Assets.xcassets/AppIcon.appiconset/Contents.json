@@ -1,10 +1,10 @@
 {
   "images": [
     {
-      "filename": "simpfun-light.png",
-      "idiom": "universal",
-      "platform": "ios",
-      "size": "1024x1024"
+      "filename" : "SimpApp Icon Light.jpg",
+      "idiom" : "universal",
+      "platform" : "ios",
+      "size" : "1024x1024"
     },
     {
       "appearances": [
@@ -13,10 +13,10 @@
           "value": "dark"
         }
       ],
-      "filename": "simpfun-dark.png",
-      "idiom": "universal",
-      "platform": "ios",
-      "size": "1024x1024"
+      "filename" : "SimpApp Icon Light 1.jpg",
+      "idiom" : "universal",
+      "platform" : "ios",
+      "size" : "1024x1024"
     },
     {
       "appearances": [
@@ -25,10 +25,10 @@
           "value": "tinted"
         }
       ],
-      "filename": "simpfun-tinted.png",
-      "idiom": "universal",
-      "platform": "ios",
-      "size": "1024x1024"
+      "filename" : "SimpApp Icon Light 2.jpg",
+      "idiom" : "universal",
+      "platform" : "ios",
+      "size" : "1024x1024"
     }
   ],
   "info": {
