@@ -271,6 +271,41 @@ final class AppModel {
         }
     }
 
+    func renameInstance(serverID: Int, name: String) async throws {
+        try await authorized { token in
+            try await api.renameInstance(serverID: serverID, name: name, token: token)
+        }
+        // 同步实例列表里的名称，返回主页后立即生效。
+        await refreshInstances(force: true)
+    }
+
+    func reinstallInstance(
+        serverID: Int,
+        versionID: Int,
+        diff: Bool,
+        save: Bool,
+        custom: Bool
+    ) async throws {
+        try await authorized { token in
+            try await api.reinstallInstance(
+                serverID: serverID,
+                versionID: versionID,
+                diff: diff,
+                save: save,
+                custom: custom,
+                token: token
+            )
+        }
+    }
+
+    func changeInstanceSpec(serverID: Int, itemID: Int) async throws {
+        try await authorized { token in
+            try await api.changeInstanceSpec(serverID: serverID, itemID: itemID, token: token)
+        }
+        // 变配成功后同步实例列表中的配置信息。
+        await refreshInstances(force: true)
+    }
+
     func loadInstanceTasks(serverID: Int) async throws -> InstanceTasks {
         try await authorized { token in
             try await api.fetchInstanceTasks(serverID: serverID, token: token)
@@ -298,6 +333,123 @@ final class AppModel {
     func loadTerminalConnection(serverID: Int) async throws -> TerminalConnection {
         try await authorized { token in
             try await api.fetchTerminalConnection(serverID: serverID, token: token)
+        }
+    }
+
+    // MARK: - 实例管理
+
+    func loadInstanceSFTP(serverID: Int) async throws -> InstanceSFTPInfo {
+        try await authorized { token in
+            try await api.fetchInstanceSFTP(serverID: serverID, token: token)
+        }
+    }
+
+    func resetInstanceSFTPPassword(serverID: Int) async throws -> String {
+        try await authorized { token in
+            try await api.resetInstanceSFTPPassword(serverID: serverID, token: token)
+        }
+    }
+
+    func setPrimaryAllocation(serverID: Int, portID: String) async throws {
+        try await authorized { token in
+            try await api.setPrimaryAllocation(serverID: serverID, portID: portID, token: token)
+        }
+    }
+
+    func purchaseAllocation(serverID: Int) async throws {
+        try await authorized { token in
+            try await api.purchaseAllocation(serverID: serverID, token: token)
+        }
+    }
+
+    func loadDiamondPlans(serverID: Int) async throws -> InstanceDiamondPlanList {
+        try await authorized { token in
+            try await api.fetchDiamondPlans(serverID: serverID, token: token)
+        }
+    }
+
+    func activateDiamondPlan(serverID: Int, planID: Int) async throws {
+        try await authorized { token in
+            try await api.activateDiamondPlan(serverID: serverID, planID: planID, token: token)
+        }
+    }
+
+    func updateInstanceTraffic(
+        serverID: Int,
+        action: InstanceTrafficAction,
+        cd: Int? = nil
+    ) async throws {
+        try await authorized { token in
+            try await api.updateInstanceTraffic(serverID: serverID, action: action, cd: cd, token: token)
+        }
+    }
+
+    func purchaseTrafficPack(serverID: Int, traffic: Int) async throws {
+        try await authorized { token in
+            try await api.purchaseTrafficPack(serverID: serverID, traffic: traffic, token: token)
+        }
+    }
+
+    // MARK: - 备份
+
+    func loadInstanceBackups(serverID: Int) async throws -> [InstanceBackup] {
+        try await authorized { token in
+            try await api.fetchInstanceBackups(serverID: serverID, token: token)
+        }
+    }
+
+    func loadBackupDownloadKey(serverID: Int, backupID: Int) async throws -> String {
+        try await authorized { token in
+            try await api.fetchBackupDownloadKey(serverID: serverID, backupID: backupID, token: token)
+        }
+    }
+
+    func createInstanceBackup(serverID: Int, tag: String) async throws {
+        try await authorized { token in
+            try await api.createInstanceBackup(serverID: serverID, tag: tag, token: token)
+        }
+    }
+
+    func restoreInstanceBackup(serverID: Int, backupID: Int) async throws {
+        try await authorized { token in
+            try await api.restoreInstanceBackup(serverID: serverID, backupID: backupID, token: token)
+        }
+    }
+
+    func renameInstanceBackup(serverID: Int, backupID: Int, newTag: String) async throws {
+        try await authorized { token in
+            try await api.renameInstanceBackup(
+                serverID: serverID,
+                backupID: backupID,
+                newTag: newTag,
+                token: token
+            )
+        }
+    }
+
+    func deleteInstanceBackup(serverID: Int, backupID: Int) async throws {
+        try await authorized { token in
+            try await api.deleteInstanceBackup(serverID: serverID, backupID: backupID, token: token)
+        }
+    }
+
+    func loadRollbackTimes(serverID: Int) async throws -> InstanceRollbackTimes {
+        try await authorized { token in
+            try await api.fetchRollbackTimes(serverID: serverID, token: token)
+        }
+    }
+
+    func executeRollback(serverID: Int, rollbackTime: String) async throws {
+        try await authorized { token in
+            try await api.executeRollback(serverID: serverID, rollbackTime: rollbackTime, token: token)
+        }
+    }
+
+    // MARK: - 统计
+
+    func loadInstanceStats(serverID: Int) async throws -> [InstanceStatPoint] {
+        try await authorized { token in
+            try await api.fetchInstanceStats(serverID: serverID, token: token)
         }
     }
 

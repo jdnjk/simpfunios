@@ -62,7 +62,8 @@ struct TerminalStats: Decodable, Hashable {
         memoryBytes = try container.decodeIfPresent(Int.self, forKey: .memoryBytes) ?? 0
         memoryLimitBytes = try container.decodeIfPresent(Int.self, forKey: .memoryLimitBytes) ?? 0
         state = try container.decodeIfPresent(String.self, forKey: .state) ?? ""
-        uptime = try container.decodeIfPresent(Double.self, forKey: .uptime) ?? 0
+        // 服务端 stats 事件中的 uptime 为毫秒，统一换算为秒后再展示。
+        uptime = (try container.decodeIfPresent(Double.self, forKey: .uptime) ?? 0) / 1000
 
         let network = try container.decodeIfPresent(Network.self, forKey: .network)
         networkRxBytes = network?.rxBytes ?? 0

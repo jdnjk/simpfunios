@@ -6,8 +6,14 @@
 import SwiftUI
 
 struct VersionSelectionView: View {
+    enum NextStep {
+        case spec
+        case reinstall
+    }
+
     let mirror: MirrorType
     let kind: GameKind
+    var nextStep: NextStep = .spec
 
     @Environment(AppModel.self) private var model
     @State private var versions: [GameVersion] = []
@@ -27,7 +33,7 @@ struct VersionSelectionView: View {
     var body: some View {
         List {
             ForEach(visibleVersions) { version in
-                NavigationLink(value: CreateInstanceStep.spec(mirror, version)) {
+                NavigationLink(value: nextStepValue(for: version)) {
                     row(version)
                 }
             }
@@ -64,6 +70,15 @@ struct VersionSelectionView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await load()
+        }
+    }
+
+    private func nextStepValue(for version: GameVersion) -> CreateInstanceStep {
+        switch nextStep {
+        case .spec:
+            return .spec(mirror, version)
+        case .reinstall:
+            return .reinstallOptions(mirror, kind, version)
         }
     }
 

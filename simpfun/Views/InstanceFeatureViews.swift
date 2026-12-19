@@ -9,6 +9,7 @@ enum InstanceFeature: String, CaseIterable, Identifiable {
     case terminal
     case files
     case reinstall
+    case changeSpec
     case backup
     case management
     case statistics
@@ -24,6 +25,8 @@ enum InstanceFeature: String, CaseIterable, Identifiable {
             return "文件"
         case .reinstall:
             return "重装"
+        case .changeSpec:
+            return "变配"
         case .backup:
             return "备份"
         case .management:
@@ -43,6 +46,8 @@ enum InstanceFeature: String, CaseIterable, Identifiable {
             return "folder.fill"
         case .reinstall:
             return "arrow.clockwise"
+        case .changeSpec:
+            return "arrow.up.arrow.down"
         case .backup:
             return "archivebox.fill"
         case .management:
@@ -165,52 +170,6 @@ struct InstanceFeaturePlaceholderContent: View {
             description: Text("该功能正在开发中，敬请期待。")
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground))
-    }
-}
-
-struct InstanceBackupFeatureView: View {
-    @State private var mode: BackupMode = .image
-
-    private enum BackupMode: String, CaseIterable, Identifiable {
-        case image
-        case rollback
-
-        var id: String { rawValue }
-
-        var title: String {
-            switch self {
-            case .image:
-                return "镜像备份"
-            case .rollback:
-                return "回档管理"
-            }
-        }
-
-        var systemImage: String {
-            switch self {
-            case .image:
-                return "externaldrive.fill"
-            case .rollback:
-                return "clock.arrow.circlepath"
-            }
-        }
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Picker("备份类型", selection: $mode) {
-                ForEach(BackupMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(Color(.systemGroupedBackground))
-
-            InstanceFeaturePlaceholderContent(title: mode.title, systemImage: mode.systemImage)
-        }
         .background(Color(.systemGroupedBackground))
     }
 }

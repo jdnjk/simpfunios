@@ -4,17 +4,26 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct InstanceDetailView: View {
     let instance: Instance
 
+    private enum DetailSheet: String, Identifiable {
+        case shortageInfo
+        case reinstall
+
+        var id: String { rawValue }
+    }
+
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     @State private var detail: InstanceDetail?
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var selectedFeature: InstanceFeature?
     @State private var hasAutoOpenedTasks = false
-    @State private var isShowingShortageInfo = false
+    @State private var activeSheet: DetailSheet?
     @State private var isDrawerOpen = false
     @State private var pendingPowerAction: InstancePowerAction?
     @State private var isPerformingPower = false
@@ -23,6 +32,15 @@ struct InstanceDetailView: View {
     @State private var optimisticStatus: String?
     @State private var powerFeedbackTrigger = 0
     @State private var powerFeedbackIsError = false
+    @State private var copiedEndpoint: String?
+    @State private var copyFeedbackTrigger = 0
+    @State private var copyTask: Task<Void, Never>?
+    @State private var isShowingRename = false
+    @State private var renameText = ""
+    @State private var isRenaming = false
+    @State private var renameErrorMessage: String?
+    /// 概览页的实时统计连接：只接收 stats / status 事件，不订阅控制台日志。
+    @State private var statsSession = TerminalSession(requestsLogs: false)
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -60,7 +78,11 @@ struct InstanceDetailView: View {
                     detail: detail,
                     selectedFeature: selectedFeature,
                     onSelect: { feature in
-                        selectedFeature = feature
+                        if let feature {
+                            openFeature(feature)
+                        } else {
+                            selectedFeature = nil
+                        }
                         closeDrawer()
                     },
                     onClose: closeDrawer
@@ -83,8 +105,19 @@ struct InstanceDetailView: View {
         }
         .navigationTitle(navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(selectedFeature != nil)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
+            if selectedFeature != nil {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        closeFeature()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                    }
+                    .accessibilityLabel("返回实例详情")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 if detail != nil {
                     powerMenu
@@ -100,8 +133,42 @@ struct InstanceDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $isShowingShortageInfo) {
-            ShortageInfoSheet()
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .shortageInfo:
+                ShortageInfoSheet()
+            case .reinstall:
+                ReinstallFlow(
+                    serverID: instance.id,
+                    availablePoints: detail?.point ?? 0,
+                    isServerOffline: isServerOffline,
+                    onFinished: {
+                        Task { await load(force: true) }
+                    }
+                )
+            }
+        }
+        .alert("修改实例名称", isPresented: $isShowingRename) {
+            TextField("实例名称", text: $renameText)
+            Button("取消", role: .cancel) {}
+            Button("保存") {
+                Task { await submitRename() }
+            }
+        } message: {
+            Text("请输入新的实例名称。")
+        }
+        .alert(
+            "无法修改实例名称",
+            isPresented: Binding(
+                get: { renameErrorMessage != nil },
+                set: { isPresented in
+                    if !isPresented { renameErrorMessage = nil }
+                }
+            )
+        ) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(renameErrorMessage ?? "")
         }
         .confirmationDialog(
             pendingPowerAction?.title ?? "",
@@ -121,14 +188,41 @@ struct InstanceDetailView: View {
             Text(powerConfirmationMessage(for: action))
         }
         .sensoryFeedback(powerFeedbackIsError ? .error : .success, trigger: powerFeedbackTrigger)
+        .sensoryFeedback(.success, trigger: copyFeedbackTrigger)
         .task {
             await load()
+        }
+        .task(id: isOverviewActive) {
+            guard isOverviewActive else {
+                statsSession.disconnect()
+                return
+            }
+            await statsSession.connectToInstanceStats(serverID: instance.id, model: model)
+        }
+        .onDisappear {
+            copyTask?.cancel()
+            statsSession.disconnect()
         }
     }
 
     private func toggleDrawer() {
         withAnimation(.easeInOut(duration: 0.25)) {
             isDrawerOpen.toggle()
+        }
+    }
+
+    /// 功能页是实例详情内的子页面，返回时先回到实例概览而不是退出实例。
+    private func closeFeature() {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            selectedFeature = nil
+        }
+    }
+
+    private func openFeature(_ feature: InstanceFeature) {
+        if feature == .reinstall {
+            activeSheet = .reinstall
+        } else {
+            selectedFeature = feature
         }
     }
 
@@ -164,13 +258,29 @@ struct InstanceDetailView: View {
                     }
                 )
             case .reinstall:
-                placeholder(.reinstall)
+                EmptyView()
+            case .changeSpec:
+                InstanceChangeSpecFeatureView(
+                    serverID: instance.id,
+                    detail: detail,
+                    isServerOffline: isServerOffline,
+                    onBack: {
+                        closeFeature()
+                    },
+                    onFinished: {
+                        dismiss()
+                    }
+                )
             case .backup:
-                InstanceBackupFeatureView()
+                InstanceBackupFeatureView(serverID: instance.id, isServerOffline: isServerOffline) {
+                    await load(force: true)
+                }
             case .management:
-                placeholder(.management)
+                InstanceManagementFeatureView(detail: detail) {
+                    await load(force: true)
+                }
             case .statistics:
-                placeholder(.statistics)
+                InstanceStatisticsFeatureView(serverID: instance.id)
             case .tasks:
                 InstanceTasksFeatureView(serverID: instance.id)
             }
@@ -202,7 +312,7 @@ struct InstanceDetailView: View {
                     }
                     if detail.shortage {
                         Button {
-                            isShowingShortageInfo = true
+                            activeSheet = .shortageInfo
                         } label: {
                             HStack(spacing: 12) {
                                 Label("所在区域资源不足", systemImage: "exclamationmark.triangle.fill")
@@ -261,7 +371,7 @@ struct InstanceDetailView: View {
 
             addressSection(detail)
 
-            if let utilization = detail.utilization {
+            if let utilization = liveUtilization {
                 utilizationSection(utilization, detail: detail)
             }
 
@@ -280,8 +390,29 @@ struct InstanceDetailView: View {
     private func header(_ detail: InstanceDetail) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(detail.displayName)
-                    .font(.title3.bold())
+                Button {
+                    beginRename(detail)
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(detail.displayName)
+                            .font(.title3.bold())
+                            .foregroundStyle(.primary)
+
+                        if isRenaming {
+                            ProgressView()
+                                .controlSize(.mini)
+                        } else {
+                            Image(systemName: "pencil")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isRenaming)
+                .accessibilityLabel("实例名称 \(detail.displayName)")
+                .accessibilityHint("点按修改实例名称")
 
                 Spacer(minLength: 12)
 
@@ -430,8 +561,33 @@ struct InstanceDetailView: View {
         .disabled(detail?.isSuspended ?? true)
     }
 
+    private var isOverviewActive: Bool {
+        detail != nil && selectedFeature == nil
+    }
+
     private var currentStatus: String {
-        optimisticStatus ?? detail?.status ?? ""
+        if let optimisticStatus {
+            return optimisticStatus
+        }
+        // WebSocket 的 status / stats.state 比详情接口更新得更及时。
+        if statsSession.state == .connected, !statsSession.status.isEmpty {
+            return statsSession.status
+        }
+        return detail?.status ?? ""
+    }
+
+    private var isServerOffline: Bool {
+        currentStatus.lowercased() == "offline"
+    }
+
+    private var liveUtilization: InstanceUtilization? {
+        if let stats = statsSession.stats {
+            return InstanceUtilization(
+                stats: stats,
+                diskLastCheckTime: detail?.utilization?.diskLastCheckTime
+            )
+        }
+        return detail?.utilization
     }
 
     private var isPowerBusy: Bool {
@@ -556,7 +712,7 @@ struct InstanceDetailView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 12)], spacing: 16) {
                 ForEach(InstanceFeature.allCases) { feature in
                     Button {
-                        selectedFeature = feature
+                        openFeature(feature)
                     } label: {
                         featureTile(feature.title, systemImage: feature.systemImage)
                     }
@@ -589,25 +745,35 @@ struct InstanceDetailView: View {
 
     @ViewBuilder
     private func addressSection(_ detail: InstanceDetail) -> some View {
+        let footer = "点按地址即可复制到剪贴板。"
+
         if let defaultAllocation = detail.defaultAllocation {
-            Section("地址") {
+            Section {
                 LabeledContent("默认地址") {
-                    endpointText(defaultAllocation.endpoint)
+                    endpointButton(defaultAllocation.endpoint)
                 }
 
                 ForEach(detail.allocations.filter { $0.endpoint != defaultAllocation.endpoint }) { allocation in
                     LabeledContent("其他地址") {
-                        endpointText(allocation.endpoint)
+                        endpointButton(allocation.endpoint)
                     }
                 }
+            } header: {
+                Text("地址")
+            } footer: {
+                Text(footer)
             }
         } else if !detail.allocations.isEmpty {
-            Section("地址") {
+            Section {
                 ForEach(detail.allocations) { allocation in
                     LabeledContent(allocation.isDefault ? "默认地址" : "其他地址") {
-                        endpointText(allocation.endpoint)
+                        endpointButton(allocation.endpoint)
                     }
                 }
+            } header: {
+                Text("地址")
+            } footer: {
+                Text(footer)
             }
         }
     }
@@ -726,11 +892,82 @@ struct InstanceDetailView: View {
         content.foregroundStyle(.secondary)
     }
 
-    private func endpointText(_ endpoint: String) -> some View {
-        Text(endpoint)
-            .font(.callout.monospaced())
-            .foregroundStyle(.secondary)
-            .textSelection(.enabled)
+    private func endpointButton(_ endpoint: String) -> some View {
+        let isCopied = copiedEndpoint == endpoint
+
+        return Button {
+            copyEndpoint(endpoint)
+        } label: {
+            HStack(spacing: 6) {
+                Text(isCopied ? "已复制" : endpoint)
+                    .font(.callout.monospaced())
+                    .foregroundStyle(isCopied ? Color.green : Color.secondary)
+                    .multilineTextAlignment(.trailing)
+
+                Image(systemName: isCopied ? "checkmark.circle.fill" : "doc.on.doc")
+                    .font(.footnote)
+                    .foregroundStyle(isCopied ? Color.green : Color.accentColor)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isCopied ? "地址已复制" : "地址 \(endpoint)")
+        .accessibilityHint(isCopied ? "" : "点按复制到剪贴板")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private func copyEndpoint(_ endpoint: String) {
+        guard !endpoint.isEmpty else { return }
+
+        UIPasteboard.general.string = endpoint
+        copiedEndpoint = endpoint
+        copyFeedbackTrigger += 1
+
+        copyTask?.cancel()
+        copyTask = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            if copiedEndpoint == endpoint {
+                copiedEndpoint = nil
+            }
+        }
+    }
+
+    private func beginRename(_ detail: InstanceDetail) {
+        renameText = detail.name ?? ""
+        renameErrorMessage = nil
+        isShowingRename = true
+    }
+
+    private func submitRename() async {
+        guard !isRenaming else { return }
+
+        let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            showRenameErrorAfterDismiss("实例名称不能为空。")
+            return
+        }
+        guard name != detail?.name else { return }
+
+        isRenaming = true
+        defer { isRenaming = false }
+
+        do {
+            try await model.renameInstance(serverID: instance.id, name: name)
+            await load(force: true)
+        } catch let error as APIError {
+            showRenameErrorAfterDismiss(error.message)
+        } catch {
+            showRenameErrorAfterDismiss(error.localizedDescription)
+        }
+    }
+
+    private func showRenameErrorAfterDismiss(_ message: String) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            renameErrorMessage = message
+        }
     }
 
     private func statusBadge(_ status: String) -> some View {

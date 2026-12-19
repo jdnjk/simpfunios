@@ -211,6 +211,64 @@ final class APIClient {
         return data
     }
 
+    /// 修改实例名称：`POST /api/ins/{id}/rename`，multipart 表单字段 `name`。
+    func renameInstance(serverID: Int, name: String, token: String) async throws {
+        var form = MultipartFormData()
+        form.append(name, for: "name")
+
+        let response: ActionResponse = try await sendForm(
+            path: "/api/ins/\(serverID)/rename",
+            form: form,
+            token: token
+        )
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+    }
+
+    /// 重装实例：`POST /api/ins/{id}/reinstall`。
+    /// `custom` 仅在第三方镜像时为 true 并携带该字段，官方镜像不发送。
+    func reinstallInstance(
+        serverID: Int,
+        versionID: Int,
+        diff: Bool,
+        save: Bool,
+        custom: Bool,
+        token: String
+    ) async throws {
+        var form = MultipartFormData()
+        form.append(String(versionID), for: "version_id")
+        form.append(diff ? "true" : "false", for: "diff")
+        form.append(save ? "true" : "false", for: "save")
+        if custom {
+            form.append("true", for: "custom")
+        }
+
+        let response: ActionResponse = try await sendForm(
+            path: "/api/ins/\(serverID)/reinstall",
+            form: form,
+            token: token
+        )
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+    }
+
+    /// 变配：`POST /api/ins/{id}/change`，表单字段 `item_id` 为新配置 ID。
+    func changeInstanceSpec(serverID: Int, itemID: Int, token: String) async throws {
+        var form = MultipartFormData()
+        form.append(String(itemID), for: "item_id")
+
+        let response: ActionResponse = try await sendForm(
+            path: "/api/ins/\(serverID)/change",
+            form: form,
+            token: token
+        )
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+    }
+
     /// 电源操作：`GET /api/ins/{id}/power?action=start|stop|restart|kill`。
     /// 成功时服务端返回 `{"code": 200, "status": true, "msg": "成功开启服务器"}`。
     func powerAction(_ action: InstancePowerAction, serverID: Int, token: String) async throws {
@@ -288,6 +346,244 @@ final class APIClient {
             throw APIError.make(code: response.code, message: response.msg)
         }
         return data
+    }
+
+    // MARK: - 实例管理
+
+    /// 获取 SFTP 连接信息：`GET /api/ins/{id}/sftp`。
+    func fetchInstanceSFTP(serverID: Int, token: String) async throws -> InstanceSFTPInfo {
+        let request = makeRequest(path: "/api/ins/\(serverID)/sftp", method: "GET", token: token)
+        let response: SFTPInfoResponse = try await send(request)
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+        guard let data = response.data else {
+            throw APIError.invalidResponse
+        }
+        return data
+    }
+
+    /// 重置 SFTP 密码：`POST /api/ins/{id}/sftp`，返回新密码。
+    func resetInstanceSFTPPassword(serverID: Int, token: String) async throws -> String {
+        let request = makeRequest(path: "/api/ins/\(serverID)/sftp", method: "POST", token: token)
+        let response: SFTPResetResponse = try await send(request)
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+        guard let newPassword = response.data?.newPasswd, !newPassword.isEmpty else {
+            throw APIError.invalidResponse
+        }
+        return newPassword
+    }
+
+    /// 设置主端口：`PUT /api/ins/{id}/allocation`，表单字段 `port_id`。
+    func setPrimaryAllocation(serverID: Int, portID: String, token: String) async throws {
+        let response: ActionResponse = try await sendFormValues(
+            path: "/api/ins/\(serverID)/allocation",
+            method: "PUT",
+            values: [("port_id", portID)],
+            token: token
+        )
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+    }
+
+    /// 购买新端口：`POST /api/ins/{id}/allocation`。
+    func purchaseAllocation(serverID: Int, token: String) async throws {
+        let response: ActionResponse = try await sendFormValues(
+            path: "/api/ins/\(serverID)/allocation",
+            method: "POST",
+            values: [],
+            token: token
+        )
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+    }
+
+    /// 获取钻石补贴方案：`GET /api/ins/{id}/diamond_plan`。
+    func fetchDiamondPlans(serverID: Int, token: String) async throws -> InstanceDiamondPlanList {
+        let request = makeRequest(path: "/api/ins/\(serverID)/diamond_plan", method: "GET", token: token)
+        let response: DiamondPlanResponse = try await send(request)
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+        return InstanceDiamondPlanList(
+            list: response.list ?? [],
+            diamond: response.diamond ?? 0
+        )
+    }
+
+    /// 激活钻石补贴：`POST /api/ins/{id}/diamond_plan`，表单字段 `plan`。
+    /// 成功返回 200，不符合条件时服务端返回 403。
+    func activateDiamondPlan(serverID: Int, planID: Int, token: String) async throws {
+        let response: ActionResponse = try await sendFormValues(
+            path: "/api/ins/\(serverID)/diamond_plan",
+            method: "POST",
+            values: [("plan", String(planID))],
+            token: token
+        )
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+    }
+
+    /// 修改流量设置：`PATCH /api/ins/{id}/traffic`，表单字段 `action`；
+    /// 仅 `set_reset_cd` 时携带整数分钟数 `cd`。
+    func updateInstanceTraffic(
+        serverID: Int,
+        action: InstanceTrafficAction,
+        cd: Int? = nil,
+        token: String
+    ) async throws {
+        var values: [(String, String)] = [("action", action.rawValue)]
+        if action == .setResetCD, let cd {
+            values.append(("cd", String(cd)))
+        }
+
+        let response: ActionResponse = try await sendFormValues(
+            path: "/api/ins/\(serverID)/traffic",
+            method: "PATCH",
+            values: values,
+            token: token
+        )
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+    }
+
+    /// 购买流量包：`PUT /api/ins/{id}/traffic`，表单字段 `traffic`（1/3/10/30）。
+    func purchaseTrafficPack(serverID: Int, traffic: Int, token: String) async throws {
+        let response: ActionResponse = try await sendFormValues(
+            path: "/api/ins/\(serverID)/traffic",
+            method: "PUT",
+            values: [("traffic", String(traffic))],
+            token: token
+        )
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+    }
+
+    // MARK: - 备份
+
+    /// 备份列表：`GET /api/ins/{id}/backup`。
+    func fetchInstanceBackups(serverID: Int, token: String) async throws -> [InstanceBackup] {
+        let request = makeRequest(path: "/api/ins/\(serverID)/backup", method: "GET", token: token)
+        let response: BackupListResponse = try await send(request)
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+        return response.list ?? []
+    }
+
+    /// 获取备份下载密钥：`GET /api/ins/{id}/backup?down_id={backupID}`。
+    func fetchBackupDownloadKey(serverID: Int, backupID: Int, token: String) async throws -> String {
+        let request = makeRequest(
+            path: "/api/ins/\(serverID)/backup",
+            method: "GET",
+            token: token,
+            query: [URLQueryItem(name: "down_id", value: String(backupID))]
+        )
+        let response: BackupDownloadKeyResponse = try await send(request)
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+        guard let uuid = response.uuid, !uuid.isEmpty else {
+            throw APIError.invalidResponse
+        }
+        return uuid
+    }
+
+    /// 创建备份：`POST /api/ins/{id}/backup`，表单字段 `tag`。
+    func createInstanceBackup(serverID: Int, tag: String, token: String) async throws {
+        let response: ActionResponse = try await sendFormValues(
+            path: "/api/ins/\(serverID)/backup",
+            method: "POST",
+            values: [("tag", tag)],
+            token: token
+        )
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+    }
+
+    /// 恢复备份：`PATCH /api/ins/{id}/backup`，表单字段 `backup_id`。
+    func restoreInstanceBackup(serverID: Int, backupID: Int, token: String) async throws {
+        let response: ActionResponse = try await sendFormValues(
+            path: "/api/ins/\(serverID)/backup",
+            method: "PATCH",
+            values: [("backup_id", String(backupID))],
+            token: token
+        )
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+    }
+
+    /// 重命名备份：`PUT /api/ins/{id}/backup`，表单字段 `backup_id`、`new_tag`。
+    func renameInstanceBackup(
+        serverID: Int,
+        backupID: Int,
+        newTag: String,
+        token: String
+    ) async throws {
+        let response: ActionResponse = try await sendFormValues(
+            path: "/api/ins/\(serverID)/backup",
+            method: "PUT",
+            values: [("backup_id", String(backupID)), ("new_tag", newTag)],
+            token: token
+        )
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+    }
+
+    /// 删除备份：`DELETE /api/ins/{id}/backup`，表单字段 `backup_id`。
+    func deleteInstanceBackup(serverID: Int, backupID: Int, token: String) async throws {
+        let response: ActionResponse = try await sendFormValues(
+            path: "/api/ins/\(serverID)/backup",
+            method: "DELETE",
+            values: [("backup_id", String(backupID))],
+            token: token
+        )
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+    }
+
+    /// 获取可用回档时间段：`GET /api/ins/{id}/rollback`。
+    func fetchRollbackTimes(serverID: Int, token: String) async throws -> InstanceRollbackTimes {
+        let request = makeRequest(path: "/api/ins/\(serverID)/rollback", method: "GET", token: token)
+        let response: RollbackTimesResponse = try await send(request)
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+        return InstanceRollbackTimes(times: response.list ?? [], msg: response.msg)
+    }
+
+    /// 执行回档：`POST /api/ins/{id}/rollback`，表单字段 `rollback_time`。
+    func executeRollback(serverID: Int, rollbackTime: String, token: String) async throws {
+        let response: ActionResponse = try await sendFormValues(
+            path: "/api/ins/\(serverID)/rollback",
+            method: "POST",
+            values: [("rollback_time", rollbackTime)],
+            token: token
+        )
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+    }
+
+    /// 统计数据：`GET /api/ins/{id}/stat`。
+    func fetchInstanceStats(serverID: Int, token: String) async throws -> [InstanceStatPoint] {
+        let request = makeRequest(path: "/api/ins/\(serverID)/stat", method: "GET", token: token)
+        let response: StatListResponse = try await send(request)
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+        return (response.list ?? []).sorted { $0.timestamp < $1.timestamp }
     }
 
     // MARK: - 文件管理
@@ -665,6 +961,49 @@ private struct PowerResponse: Decodable {
     let code: Int
     let status: Bool?
     let msg: String?
+}
+
+private struct SFTPInfoResponse: Decodable {
+    let code: Int
+    let msg: String?
+    let data: InstanceSFTPInfo?
+}
+
+private struct SFTPResetResponse: Decodable {
+    let code: Int
+    let msg: String?
+    let data: SFTPPasswordReset?
+}
+
+private struct DiamondPlanResponse: Decodable {
+    let code: Int
+    let msg: String?
+    let list: [InstanceDiamondPlan]?
+    let diamond: Int?
+}
+
+private struct BackupListResponse: Decodable {
+    let code: Int
+    let msg: String?
+    let list: [InstanceBackup]?
+}
+
+private struct BackupDownloadKeyResponse: Decodable {
+    let code: Int
+    let msg: String?
+    let uuid: String?
+}
+
+private struct RollbackTimesResponse: Decodable {
+    let code: Int
+    let msg: String?
+    let list: [String]?
+}
+
+private struct StatListResponse: Decodable {
+    let code: Int
+    let msg: String?
+    let list: [InstanceStatPoint]?
 }
 
 private struct AnnouncementListResponse: Decodable {

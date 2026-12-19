@@ -29,6 +29,8 @@ final class TerminalSession {
     private(set) var networkTxDelta: Int?
     private(set) var lines: [LogLine] = []
 
+    private let requestsLogs: Bool
+
     private var webSocket: URLSessionWebSocketTask?
     private var urlSession: URLSession?
     private var receiveTask: Task<Void, Never>?
@@ -46,7 +48,8 @@ final class TerminalSession {
     private static let maxLines = 2_000
     private static let welcomeText = "感谢您使用 简幻欢 SFE4.0 和该APP"
 
-    init() {
+    init(requestsLogs: Bool = true) {
+        self.requestsLogs = requestsLogs
         appendSystemLine(Self.welcomeText)
     }
 
@@ -143,7 +146,7 @@ final class TerminalSession {
         switch event.event {
         case "auth success":
             state = .connected
-            if !hasRequestedLogs {
+            if requestsLogs && !hasRequestedLogs {
                 hasRequestedLogs = true
                 send(event: "send logs", args: [])
             }
@@ -303,6 +306,27 @@ final class TerminalSession {
     private func trimLines() {
         if lines.count > Self.maxLines {
             lines.removeFirst(lines.count - Self.maxLines)
+        }
+    }
+}
+
+extension TerminalSession {
+    /// 获取实例 WebSocket 凭证并建立只订阅统计的连接。
+    func connectToInstanceStats(serverID: Int, model: AppModel) async {
+        tokenRefresher = { [model] in
+            do {
+                return try await model.loadTerminalConnection(serverID: serverID).token
+            } catch {
+                return nil
+            }
+        }
+
+        do {
+            let connection = try await model.loadTerminalConnection(serverID: serverID)
+            guard !Task.isCancelled, let url = connection.socketURL else { return }
+            connect(token: connection.token, url: url)
+        } catch {
+            // 实时统计连接失败时保留已有展示数据，不影响页面其它功能。
         }
     }
 }

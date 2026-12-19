@@ -29,6 +29,7 @@ struct InstanceDetail: Decodable, Hashable, Identifiable {
     let shortage: Bool
     let diamond: InstanceDiamond?
     let traffic: InstanceTraffic?
+    let shopID: Int
 
     var displayName: String {
         guard let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -61,6 +62,7 @@ struct InstanceDetail: Decodable, Hashable, Identifiable {
         case defaultAllocation = "default_allocation"
         case haveTask = "have_task"
         case devMode = "dev_mode"
+        case shopID = "shop_id"
     }
 
     init(from decoder: Decoder) throws {
@@ -88,6 +90,14 @@ struct InstanceDetail: Decodable, Hashable, Identifiable {
         shortage = try container.decodeIfPresent(Bool.self, forKey: .shortage) ?? false
         diamond = try container.decodeIfPresent(InstanceDiamond.self, forKey: .diamond)
         traffic = try container.decodeIfPresent(InstanceTraffic.self, forKey: .traffic)
+        if let value = try? container.decode(Int.self, forKey: .shopID) {
+            shopID = value
+        } else if let string = try? container.decode(String.self, forKey: .shopID),
+                  let value = Int(string) {
+            shopID = value
+        } else {
+            shopID = 0
+        }
     }
 
     private static func decodeDate(
@@ -136,6 +146,18 @@ struct InstanceUtilization: Decodable, Hashable {
     }
 }
 
+extension InstanceUtilization {
+    init(stats: TerminalStats, diskLastCheckTime: Date?) {
+        memoryBytes = stats.memoryBytes
+        cpuAbsolute = stats.cpuAbsolute
+        diskBytes = stats.diskBytes
+        networkRxBytes = stats.networkRxBytes
+        networkTxBytes = stats.networkTxBytes
+        uptime = stats.uptime
+        self.diskLastCheckTime = diskLastCheckTime
+    }
+}
+
 struct InstanceGameInfo: Decodable, Hashable {
     let gameName: String
     let kindName: String
@@ -143,6 +165,9 @@ struct InstanceGameInfo: Decodable, Hashable {
     let custom: Bool
     let description: String?
     let link: String?
+    let gameID: Int?
+    let kindID: Int?
+    let versionID: Int?
 
     var linkURL: URL? {
         link.flatMap(URL.init(string:))
@@ -155,6 +180,9 @@ struct InstanceGameInfo: Decodable, Hashable {
         case gameName = "game_name"
         case kindName = "kind_name"
         case versionName = "version_name"
+        case gameID = "game_id"
+        case kindID = "kind_id"
+        case versionID = "version_id"
     }
 
     init(from decoder: Decoder) throws {
@@ -165,6 +193,22 @@ struct InstanceGameInfo: Decodable, Hashable {
         custom = try container.decodeIfPresent(Bool.self, forKey: .custom) ?? false
         description = try container.decodeIfPresent(String.self, forKey: .description)
         link = try container.decodeIfPresent(String.self, forKey: .link)
+        gameID = Self.flexibleInt(container, forKey: .gameID)
+        kindID = Self.flexibleInt(container, forKey: .kindID)
+        versionID = Self.flexibleInt(container, forKey: .versionID)
+    }
+
+    private static func flexibleInt(
+        _ container: KeyedDecodingContainer<CodingKeys>,
+        forKey key: CodingKeys
+    ) -> Int? {
+        if let value = try? container.decode(Int.self, forKey: key) {
+            return value
+        }
+        if let string = try? container.decode(String.self, forKey: key) {
+            return Int(string)
+        }
+        return nil
     }
 }
 
@@ -200,14 +244,29 @@ struct InstanceAllocation: Decodable, Hashable, Identifiable {
 
 struct InstanceDiamond: Decodable, Hashable {
     let left: Int
+    let diamondPlanID: Int
+
+    /// 当前生效的钻石补贴方案，未使用时服务端返回 -1。
+    var activePlanID: Int? {
+        diamondPlanID > 0 ? diamondPlanID : nil
+    }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         left = try container.decodeIfPresent(Int.self, forKey: .left) ?? 0
+        if let value = try? container.decode(Int.self, forKey: .diamondPlanID) {
+            diamondPlanID = value
+        } else if let string = try? container.decode(String.self, forKey: .diamondPlanID),
+                  let value = Int(string) {
+            diamondPlanID = value
+        } else {
+            diamondPlanID = -1
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
         case left
+        case diamondPlanID = "diamond_plan_id"
     }
 }
 
@@ -215,11 +274,17 @@ struct InstanceTraffic: Decodable, Hashable {
     let plan: Int
     let remainBytes: Int
     let autoReset: Bool
+    let cd: Int
+    let multiplier: Int
+    let moreTraffic: Bool
 
     private enum CodingKeys: String, CodingKey {
         case plan
+        case cd
+        case multiplier
         case autoReset = "auto_reset"
         case remainBytes = "remain_bytes"
+        case moreTraffic = "more_traffic"
     }
 
     init(from decoder: Decoder) throws {
@@ -227,6 +292,15 @@ struct InstanceTraffic: Decodable, Hashable {
         plan = try container.decodeIfPresent(Int.self, forKey: .plan) ?? 0
         remainBytes = try container.decodeIfPresent(Int.self, forKey: .remainBytes) ?? 0
         autoReset = try container.decodeIfPresent(Bool.self, forKey: .autoReset) ?? false
+        cd = (try? container.decodeIfPresent(Int.self, forKey: .cd)) ?? 0
+        multiplier = (try? container.decodeIfPresent(Int.self, forKey: .multiplier)) ?? 1
+        if let value = try? container.decodeIfPresent(Bool.self, forKey: .moreTraffic) {
+            moreTraffic = value
+        } else if let value = try? container.decodeIfPresent(Int.self, forKey: .moreTraffic) {
+            moreTraffic = value != 0
+        } else {
+            moreTraffic = false
+        }
     }
 }
 

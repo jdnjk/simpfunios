@@ -11,6 +11,8 @@ enum CreateInstanceStep: Hashable {
     case version(MirrorType, GameKind)
     case spec(MirrorType, GameVersion)
     case confirmation(MirrorType, GameVersion, ShopItem)
+    /// 重装流程跳过规格选择，直接进入重装选项页。
+    case reinstallOptions(MirrorType, GameKind, GameVersion)
 }
 
 struct CreateInstanceFlow: View {
@@ -53,11 +55,13 @@ struct CreateInstanceFlow: View {
                 item: item,
                 onFinished: { dismiss() }
             )
+        case .reinstallOptions:
+            EmptyView()
         }
     }
 }
 
-private struct MirrorSelectionView: View {
+struct MirrorSelectionView: View {
     @Binding var path: [CreateInstanceStep]
 
     @State private var isShowingDisclaimer = false
