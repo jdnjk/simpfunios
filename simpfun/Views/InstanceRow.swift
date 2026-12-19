@@ -4,12 +4,16 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct InstanceRow: View {
     let instance: Instance
 
     @Environment(AppModel.self) private var model
     @State private var statsSession = TerminalSession(requestsLogs: false)
+    @State private var copiedUUID: String?
+    @State private var copyFeedbackTrigger = 0
+    @State private var copyTask: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -48,6 +52,11 @@ struct InstanceRow: View {
             .font(.footnote)
             .foregroundStyle(.secondary)
 
+            if let uuid = instance.uuid, !uuid.isEmpty {
+                Divider()
+                uuidRow(uuid)
+            }
+
             if let stats = liveStats {
                 Divider()
                 liveStatsView(stats)
@@ -59,9 +68,63 @@ struct InstanceRow: View {
         }
         .onDisappear {
             statsSession.disconnect()
+            copyTask?.cancel()
         }
+        .sensoryFeedback(.success, trigger: copyFeedbackTrigger)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
+        .accessibilityAction(named: "复制 UUID") {
+            copyUUID()
+        }
+    }
+
+    // MARK: - UUID
+
+    private func uuidRow(_ uuid: String) -> some View {
+        let isCopied = copiedUUID == uuid
+
+        return Button {
+            copyUUID()
+        } label: {
+            HStack(spacing: 6) {
+                Text("UUID")
+                    .foregroundStyle(.secondary)
+
+                Text(isCopied ? "已复制" : uuid)
+                    .monospaced()
+                    .foregroundStyle(isCopied ? Color.green : Color.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                Spacer(minLength: 0)
+
+                Image(systemName: isCopied ? "checkmark.circle.fill" : "doc.on.doc")
+                    .font(.footnote)
+                    .foregroundStyle(isCopied ? Color.green : Color.accentColor)
+            }
+            .font(.caption)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(isCopied ? "UUID 已复制" : "UUID \(uuid)")
+        .accessibilityHint(isCopied ? "" : "点按复制到剪贴板")
+    }
+
+    private func copyUUID() {
+        guard let uuid = instance.uuid, !uuid.isEmpty else { return }
+
+        UIPasteboard.general.string = uuid
+        copiedUUID = uuid
+        copyFeedbackTrigger += 1
+
+        copyTask?.cancel()
+        copyTask = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            if copiedUUID == uuid {
+                copiedUUID = nil
+            }
+        }
     }
 
     // MARK: - Live stats
@@ -159,6 +222,9 @@ struct InstanceRow: View {
             "内存 \(instance.ram) GB",
             "储存 \(instance.disk) GB"
         ]
+        if let uuid = instance.uuid, !uuid.isEmpty {
+            parts.append("UUID \(uuid)")
+        }
         if let stats = liveStats {
             parts.append("CPU \(cpuText(stats.cpuAbsolute))")
             parts.append("内存使用 \(memoryText(stats))")

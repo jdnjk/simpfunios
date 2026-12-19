@@ -11,6 +11,7 @@ struct Instance: Decodable, Identifiable, Equatable {
     let cpu: Int
     let ram: Int
     let disk: Int
+    let uuid: String?
 
     /// 服务端可能返回 JSON null，此时视为未命名。
     var displayName: String {
@@ -26,6 +27,7 @@ struct Instance: Decodable, Identifiable, Equatable {
         case cpu
         case ram
         case disk
+        case uuid
     }
 
     init(from decoder: Decoder) throws {
@@ -35,6 +37,7 @@ struct Instance: Decodable, Identifiable, Equatable {
         cpu = try container.decodeFlexibleInt(forKey: .cpu)
         ram = try container.decodeFlexibleInt(forKey: .ram)
         disk = try container.decodeFlexibleInt(forKey: .disk)
+        uuid = try container.decodeIfPresent(String.self, forKey: .uuid)
     }
 }
 

@@ -211,10 +211,7 @@ struct InstanceTasksFeatureView: View {
             case .queue:
                 InstanceTasksView(serverID: serverID)
             case .scheduled:
-                InstanceFeaturePlaceholderContent(
-                    title: "计划任务",
-                    systemImage: "calendar.badge.clock"
-                )
+                InstanceScheduledTasksView(serverID: serverID)
             }
         }
         .background(Color(.systemGroupedBackground))

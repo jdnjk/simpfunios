@@ -586,6 +586,59 @@ final class APIClient {
         return (response.list ?? []).sorted { $0.timestamp < $1.timestamp }
     }
 
+    // MARK: - 计划任务
+
+    /// 列出计划任务：`GET /api/ins/{id}/delaysend`。
+    func fetchScheduledTasks(serverID: Int, token: String) async throws -> [ScheduledTask] {
+        let request = makeRequest(path: "/api/ins/\(serverID)/delaysend", method: "GET", token: token)
+        let response: ScheduledTaskListResponse = try await send(request)
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+        return response.list ?? []
+    }
+
+    /// 创建计划任务：`POST /api/ins/{id}/delaysend`，表单字段 `command`、`time`（UTC+08:00）、
+    /// `interval`（仅循环执行时携带，单位秒）。业务错误时 HTTP 仍为 200，需要按 `code` 判断。
+    func createScheduledTask(
+        serverID: Int,
+        command: String,
+        time: String,
+        interval: Int?,
+        token: String
+    ) async throws {
+        var values: [(String, String)] = [
+            ("command", command),
+            ("time", time)
+        ]
+        if let interval, interval > 0 {
+            values.append(("interval", String(interval)))
+        }
+
+        let response: ActionResponse = try await sendFormValues(
+            path: "/api/ins/\(serverID)/delaysend",
+            method: "POST",
+            values: values,
+            token: token
+        )
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+    }
+
+    /// 删除计划任务：`DELETE /api/ins/{id}/delaysend`，表单字段 `scheduler_id`。
+    func deleteScheduledTask(serverID: Int, schedulerID: Int, token: String) async throws {
+        let response: ActionResponse = try await sendFormValues(
+            path: "/api/ins/\(serverID)/delaysend",
+            method: "DELETE",
+            values: [("scheduler_id", String(schedulerID))],
+            token: token
+        )
+        guard response.code == 200 else {
+            throw APIError.make(code: response.code, message: response.msg)
+        }
+    }
+
     // MARK: - 文件管理
 
     /// 列出目录内容：`GET /api/ins/{id}/file/list?path=/`。
@@ -992,6 +1045,12 @@ private struct BackupDownloadKeyResponse: Decodable {
     let code: Int
     let msg: String?
     let uuid: String?
+}
+
+private struct ScheduledTaskListResponse: Decodable {
+    let code: Int
+    let msg: String?
+    let list: [ScheduledTask]?
 }
 
 private struct RollbackTimesResponse: Decodable {

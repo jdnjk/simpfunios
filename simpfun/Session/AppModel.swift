@@ -445,6 +445,37 @@ final class AppModel {
         }
     }
 
+    // MARK: - 计划任务
+
+    func loadScheduledTasks(serverID: Int) async throws -> [ScheduledTask] {
+        try await authorized { token in
+            try await api.fetchScheduledTasks(serverID: serverID, token: token)
+        }
+    }
+
+    func createScheduledTask(
+        serverID: Int,
+        command: String,
+        time: String,
+        interval: Int?
+    ) async throws {
+        try await authorized { token in
+            try await api.createScheduledTask(
+                serverID: serverID,
+                command: command,
+                time: time,
+                interval: interval,
+                token: token
+            )
+        }
+    }
+
+    func deleteScheduledTask(serverID: Int, schedulerID: Int) async throws {
+        try await authorized { token in
+            try await api.deleteScheduledTask(serverID: serverID, schedulerID: schedulerID, token: token)
+        }
+    }
+
     // MARK: - 统计
 
     func loadInstanceStats(serverID: Int) async throws -> [InstanceStatPoint] {

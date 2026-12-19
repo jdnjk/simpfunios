@@ -342,6 +342,12 @@ struct InstanceDetailView: View {
                     value(Text(String(detail.id)).monospacedDigit())
                 }
 
+                if !detail.uuid.isEmpty {
+                    LabeledContent("UUID") {
+                        endpointButton(detail.uuid, kind: "UUID")
+                    }
+                }
+
                 LabeledContent("状态") {
                     value(Text(statusText(currentStatus)))
                 }
@@ -892,7 +898,7 @@ struct InstanceDetailView: View {
         content.foregroundStyle(.secondary)
     }
 
-    private func endpointButton(_ endpoint: String) -> some View {
+    private func endpointButton(_ endpoint: String, kind: String = "地址") -> some View {
         let isCopied = copiedEndpoint == endpoint
 
         return Button {
@@ -912,7 +918,7 @@ struct InstanceDetailView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isCopied ? "地址已复制" : "地址 \(endpoint)")
+        .accessibilityLabel(isCopied ? "\(kind)已复制" : "\(kind) \(endpoint)")
         .accessibilityHint(isCopied ? "" : "点按复制到剪贴板")
         .accessibilityAddTraits(.isButton)
     }
